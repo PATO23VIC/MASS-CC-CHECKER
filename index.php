@@ -103,7 +103,7 @@
   <script>
     (() => {
       const instruments = ["kick", "snare", "hat", "clap"];
-      const pattern = {
+      let pattern = {
         kick:  [true, false, false, false, true, false, false, false, true, false, false, false, true, false, false, false],
         snare: [false, false, false, false, true, false, false, false, false, false, false, false, true, false, false, false],
         hat:   [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false],
@@ -118,6 +118,66 @@
       let nextNoteTime = 0;
       let scheduler;
       let playbackId = 0;
+      const chatId = new URLSearchParams(window.location.search).get("chat_id");
+      const syncToken = new URLSearchParams(window.location.search).get("sync");
+      let saveTimer;
+      let localEdit = false;
+      let localEditTimer;
+
+      function snapshot() {
+        return {
+          pattern,
+          tempo: Number(document.querySelector("#tempo").value),
+          volume: Number(document.querySelector("#volume").value)
+        };
+      }
+
+      function saveSharedState() {
+        if (!chatId || !syncToken) return;
+        localEdit = true;
+        window.clearTimeout(localEditTimer);
+        localEditTimer = window.setTimeout(() => { localEdit = false; }, 1500);
+        window.clearTimeout(saveTimer);
+        saveTimer = window.setTimeout(() => {
+          fetch(`sequencer.php?chat_id=${encodeURIComponent(chatId)}`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-Sync-Token": syncToken
+            },
+            body: JSON.stringify(snapshot())
+          }).catch(error => console.error(error));
+        }, 180);
+      }
+
+      function applyPattern() {
+        for (const instrument of instruments) {
+          pattern[instrument].forEach((active, step) => {
+            const button = rows.get(instrument).children[step];
+            button.classList.toggle("is-on", active);
+            button.setAttribute("aria-pressed", String(active));
+          });
+        }
+      }
+
+      async function loadSharedState() {
+        if (!chatId || !syncToken) return;
+        try {
+          const response = await fetch(`sequencer.php?chat_id=${encodeURIComponent(chatId)}&sync=${encodeURIComponent(syncToken)}`);
+          if (!response.ok) throw new Error("Could not load shared sequencer state.");
+          const state = await response.json();
+          if (localEdit) return;
+          pattern = state.pattern;
+          document.querySelector("#tempo").value = String(state.tempo);
+          document.querySelector("#tempo-value").value = String(state.tempo);
+          document.querySelector("#tempo-value").textContent = String(state.tempo);
+          document.querySelector("#volume").value = String(state.volume);
+          document.querySelector("#volume-value").textContent = `${state.volume}%`;
+          applyPattern();
+        } catch (error) {
+          console.error(error);
+        }
+      }
 
       for (const instrument of instruments) {
         const row = document.querySelector(`[data-instrument="${instrument}"] .steps`);
@@ -134,6 +194,7 @@
             pattern[instrument][step] = !pattern[instrument][step];
             button.classList.toggle("is-on", pattern[instrument][step]);
             button.setAttribute("aria-pressed", String(pattern[instrument][step]));
+            saveSharedState();
             if (pattern[instrument][step]) {
               ensureAudio()
                 .then(() => playSound(instrument, audio.currentTime))
@@ -285,6 +346,7 @@
       tempo.addEventListener("input", () => {
         document.querySelector("#tempo-value").value = tempo.value;
         document.querySelector("#tempo-value").textContent = tempo.value;
+        saveSharedState();
       });
 
       const volume = document.querySelector("#volume");
@@ -292,6 +354,7 @@
         const value = Number(volume.value);
         document.querySelector("#volume-value").textContent = `${value}%`;
         if (master && audio) master.gain.setTargetAtTime(value / 100, audio.currentTime, 0.015);
+        saveSharedState();
       });
 
       document.querySelector("#clear").addEventListener("click", () => {
@@ -302,6 +365,7 @@
             button.setAttribute("aria-pressed", "false");
           }
         }
+        saveSharedState();
       });
 
       document.querySelector("#surprise").addEventListener("click", () => {
@@ -313,9 +377,23 @@
             button.setAttribute("aria-pressed", String(active));
           });
         }
+        saveSharedState();
       });
 
       window.addEventListener("pagehide", stop);
+      window.addEventListener("pagehide", () => {
+        if (!chatId || !syncToken) return;
+        window.clearTimeout(saveTimer);
+        const payload = JSON.stringify(snapshot());
+        const url = `sequencer.php?chat_id=${encodeURIComponent(chatId)}&sync=${encodeURIComponent(syncToken)}`;
+        const body = new Blob([payload], { type: "application/json" });
+        navigator.sendBeacon(url, body);
+      });
+
+      loadSharedState();
+      window.setInterval(() => {
+        if (!localEdit) loadSharedState();
+      }, 3000);
 
       const validatorForm = document.querySelector("#card-validator");
       validatorForm.addEventListener("submit", async event => {
