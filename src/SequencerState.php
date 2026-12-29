@@ -97,17 +97,28 @@ final class SequencerState
     {
         $this->ensureDirectory();
         $path = rtrim($this->directory, '/') . '/token-' . hash('sha256', $chatId) . '.token';
-        if (is_file($path)) {
-            $existing = trim((string) file_get_contents($path));
-            if (preg_match('/^[a-f0-9]{64}$/', $existing) === 1) {
-                return $existing;
-            }
+        $lockPath = $path . '.lock';
+        $lock = fopen($lockPath, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw new RuntimeException('Could not lock synchronization token');
         }
-
-        $token = bin2hex(random_bytes(32));
-        file_put_contents($path, $token, LOCK_EX);
-        chmod($path, 0600);
-        return $token;
+        try {
+            if (is_file($path)) {
+                $existing = trim((string) file_get_contents($path));
+                if (preg_match('/^[a-f0-9]{64}$/', $existing) === 1) {
+                    return $existing;
+                }
+            }
+            $token = bin2hex(random_bytes(32));
+            if (file_put_contents($path, $token, LOCK_EX) === false) {
+                throw new RuntimeException('Could not create synchronization token');
+            }
+            chmod($path, 0600);
+            return $token;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     public function validateSyncToken(string $chatId, string $token): bool
@@ -139,6 +150,18 @@ final class SequencerState
         foreach (self::INSTRUMENTS as $instrument) {
             $state['pattern'][$instrument] = array_fill(0, 16, false);
         }
+        return $state;
+    }
+
+    public function toggleStep(array $state, string $instrument, int $step): array
+    {
+        if (!in_array($instrument, ['kick', 'snare', 'hat', 'clap'], true)) {
+            throw new InvalidArgumentException('Instrument must be kick, snare, hat or clap');
+        }
+        if ($step < 1 || $step > 16) {
+            throw new InvalidArgumentException('Step must be a number from 1 to 16');
+        }
+        $state['pattern'][$instrument][$step - 1] = !$state['pattern'][$instrument][$step - 1];
         return $state;
     }
 

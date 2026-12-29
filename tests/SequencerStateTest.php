@@ -33,6 +33,11 @@ $updated = $store->setSteps($loaded, 'kick', ['1', '5', '9', '13']);
 $assert($updated['pattern']['kick'][0] && $updated['pattern']['kick'][12], 'setSteps enables requested steps');
 $assert(count(array_filter($updated['pattern']['kick'])) === 4, 'setSteps replaces the instrument pattern');
 
+$toggled = $store->toggleStep($updated, 'kick', 5);
+$assert(!$toggled['pattern']['kick'][4], 'toggleStep disables an enabled step');
+$toggled = $store->toggleStep($toggled, 'kick', 6);
+$assert($toggled['pattern']['kick'][5], 'toggleStep enables a disabled step');
+
 try {
     $store->setSteps($loaded, 'bass', ['1']);
     $assert(false, 'invalid instrument is rejected');

@@ -51,8 +51,14 @@ final class TelegramBot
             case '/tempo':
                 $this->setTempo($chatId, $argument);
                 break;
+            case '/volume':
+                $this->setVolume($chatId, $argument);
+                break;
             case '/set':
                 $this->setSteps($chatId, $argument);
+                break;
+            case '/toggle':
+                $this->toggleStep($chatId, $argument);
                 break;
             case '/export':
                 $this->sendExport($chatId);
@@ -123,6 +129,43 @@ final class TelegramBot
         }
     }
 
+    private function setVolume(string $chatId, string $argument): void
+    {
+        if (!preg_match('/^\d{1,3}$/', $argument)) {
+            $this->sendMessage($chatId, 'Uso: /volume 75. El rango válido es 0–100%.');
+            return;
+        }
+        $volume = (int) $argument;
+        if ($volume < 0 || $volume > 100) {
+            $this->sendMessage($chatId, 'El volumen debe estar entre 0 y 100%.');
+            return;
+        }
+        $this->state->update($chatId, function (array $state) use ($volume): array {
+            $state['volume'] = $volume;
+            return $state;
+        });
+        $this->sendStatus($chatId, "Volumen actualizado a {$volume}%.");
+    }
+
+    private function toggleStep(string $chatId, string $argument): void
+    {
+        $fields = preg_split('/\s+/', trim($argument)) ?: [];
+        $instrument = strtolower($fields[0] ?? '');
+        $step = filter_var($fields[1] ?? null, FILTER_VALIDATE_INT);
+        if ($instrument === '' || $step === false) {
+            $this->sendMessage($chatId, 'Uso: /toggle kick 5');
+            return;
+        }
+        try {
+            $this->state->update($chatId, function (array $state) use ($instrument, $step): array {
+                return $this->state->toggleStep($state, $instrument, (int) $step);
+            });
+            $this->sendStatus($chatId, 'Paso cambiado.');
+        } catch (InvalidArgumentException $error) {
+            $this->sendMessage($chatId, $error->getMessage());
+        }
+    }
+
     private function sendHelp(string $chatId): void
     {
         $text = "Little Rhythm Bot\n\n"
@@ -130,8 +173,11 @@ final class TelegramBot
             . "/random - ritmo aleatorio\n"
             . "/clear - vaciar patrón\n"
             . "/tempo 110 - cambiar BPM\n"
+            . "/volume 75 - cambiar volumen\n"
             . "/set kick 1,5,9,13 - activar pasos\n"
+            . "/toggle kick 5 - alternar un paso\n"
             . "/export - obtener el patrón JSON";
+        $this->registerCommands();
         $this->sendMessage($chatId, $text, [
             'inline_keyboard' => [[
                 ['text' => 'Estado', 'callback_data' => 'status'],
@@ -173,7 +219,24 @@ final class TelegramBot
     private function sendExport(string $chatId): void
     {
         $json = json_encode($this->state->get($chatId), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        $this->sendMessage($chatId, "```\n" . ($json ?: '{}') . "\n```", null, 'Markdown');
+        $this->sendDocument($chatId, $json ?: '{}', 'little-rhythm.json');
+    }
+
+    private function registerCommands(): void
+    {
+        $this->call('setMyCommands', [
+            'commands' => [
+                ['command' => 'start', 'description' => 'Mostrar ayuda'],
+                ['command' => 'status', 'description' => 'Ver patrón actual'],
+                ['command' => 'random', 'description' => 'Generar ritmo aleatorio'],
+                ['command' => 'clear', 'description' => 'Vaciar el patrón'],
+                ['command' => 'tempo', 'description' => 'Cambiar tempo BPM'],
+                ['command' => 'volume', 'description' => 'Cambiar volumen'],
+                ['command' => 'set', 'description' => 'Activar pasos de un instrumento'],
+                ['command' => 'toggle', 'description' => 'Alternar un paso'],
+                ['command' => 'export', 'description' => 'Exportar patrón JSON'],
+            ],
+        ]);
     }
 
     private function webUrl(string $chatId): string
@@ -197,6 +260,39 @@ final class TelegramBot
             $payload['reply_markup'] = $keyboard;
         }
         $this->call('sendMessage', $payload);
+    }
+
+    private function sendDocument(string $chatId, string $content, string $filename): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'little-rhythm-');
+        if ($path === false) {
+            throw new RuntimeException('Could not create export file');
+        }
+        try {
+            if (file_put_contents($path, $content) === false) {
+                throw new RuntimeException('Could not write export file');
+            }
+            $url = 'https://api.telegram.org/bot' . $this->token . '/sendDocument';
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => [
+                    'chat_id' => $chatId,
+                    'document' => new CURLFile($path, 'application/json', $filename),
+                    'caption' => 'Little Rhythm export',
+                ],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            $response = curl_exec($ch);
+            curl_close($ch);
+            if ($response === false) {
+                throw new RuntimeException('Telegram document export failed');
+            }
+        } finally {
+            @unlink($path);
+        }
     }
 
     private function call(string $method, array $payload): array

@@ -30,12 +30,10 @@ The project also exposes a Telegram webhook and a small shared sequencer state A
 
 1. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `APP_PUBLIC_URL`, or export those variables in the PHP process environment.
 2. Serve the project over HTTPS.
-3. Register the webhook with Telegram:
+3. Register the webhook and commands:
 
 ```sh
-curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
-  -H "Content-Type: application/json" \
-  -d "{\"url\":\"https://your-domain.example/webhook.php\",\"secret_token\":\"${TELEGRAM_WEBHOOK_SECRET}\"}"
+php scripts/register_telegram.php
 ```
 
 Available commands:
@@ -45,7 +43,9 @@ Available commands:
 - `/random` generates a random pattern.
 - `/clear` clears all steps.
 - `/tempo 110` sets the tempo to a value between 70 and 160 BPM.
+- `/volume 75` sets the volume to a value between 0 and 100%.
 - `/set kick 1,5,9,13` enables steps for an instrument.
+- `/toggle kick 5` flips one step between enabled and disabled.
 - `/export` returns the current state as JSON.
 
 Open the web link returned by `/status` to edit the same chat-specific pattern in the browser. State is stored under `data/sequencer/`; keep that directory writable and excluded from public backups.

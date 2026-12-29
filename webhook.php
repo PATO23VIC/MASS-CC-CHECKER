@@ -38,6 +38,11 @@ if (!hash_equals($webhookSecret, $providedSecret)) {
 }
 
 $body = file_get_contents('php://input');
+if ($body !== false && strlen($body) > 1048576) {
+    http_response_code(413);
+    echo json_encode(['error' => 'Update is too large']);
+    exit;
+}
 $update = json_decode($body ?: '', true);
 if (!is_array($update)) {
     http_response_code(400);
