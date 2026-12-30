@@ -15,7 +15,8 @@ if (!SequencerState::validChatId($chatId)) {
     exit;
 }
 
-$store = new SequencerState(__DIR__ . '/data/sequencer');
+$dataDirectory = trim((string) getenv('SEQUENCER_DATA_DIR'));
+$store = new SequencerState($dataDirectory !== '' ? $dataDirectory : dirname(__DIR__) . '/data/sequencer');
 if (!$store->validateSyncToken($chatId, $syncToken)) {
     http_response_code(401);
     echo json_encode(['error' => 'Unauthorized']);

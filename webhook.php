@@ -51,7 +51,8 @@ if (!is_array($update)) {
 }
 
 try {
-    $state = new SequencerState(__DIR__ . '/data/sequencer');
+    $dataDirectory = trim((string) getenv('SEQUENCER_DATA_DIR'));
+    $state = new SequencerState($dataDirectory !== '' ? $dataDirectory : dirname(__DIR__) . '/data/sequencer');
     $bot = new TelegramBot($token, $state);
     $bot->handle($update);
     echo json_encode(['ok' => true]);
