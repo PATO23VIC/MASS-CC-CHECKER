@@ -28,13 +28,18 @@ Then open <http://localhost:8000> in a modern browser. Audio starts after pressi
 
 The project also exposes a Telegram webhook and a small shared sequencer state API.
 
-1. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `APP_PUBLIC_URL`, or export those variables in the PHP process environment.
-2. Serve the project over HTTPS.
-3. Register the webhook and commands:
+For Railway deployment:
+
+1. Create a Railway project from this GitHub repository. It uses the included Dockerfile to run PHP and Apache.
+2. In the service's **Settings → Networking**, generate a public domain. In **Variables**, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, and `APP_PUBLIC_URL` (the generated HTTPS domain, without a trailing slash).
+3. Add a Railway volume mounted at `/data` and set `SEQUENCER_DATA_DIR=/data` so chat patterns and sync tokens persist across deploys. The app keeps this data outside the public web root.
+4. Link the local repository to the Railway project, then register the webhook and commands from the repository directory:
 
 ```sh
-php scripts/register_telegram.php
+railway run php scripts/register_telegram.php
 ```
+
+For local development, copy `.env.example` to `.env`, fill in the bot token and webhook secret, and serve the project over HTTPS before registering the webhook.
 
 Available commands:
 
@@ -48,4 +53,4 @@ Available commands:
 - `/toggle kick 5` flips one step between enabled and disabled.
 - `/export` returns the current state as JSON.
 
-Open the web link returned by `/status` to edit the same chat-specific pattern in the browser. State is stored under `data/sequencer/`; keep that directory writable and excluded from public backups.
+Open the web link returned by `/status` to edit the same chat-specific pattern in the browser. State is stored in `SEQUENCER_DATA_DIR` when configured; otherwise it is saved outside the project web root under `../data/sequencer/`.
